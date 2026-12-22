@@ -1,6 +1,0 @@
-[
-  "tests/test_admin_setup.py::test_setup_token_security_lifecycle",
-  "tests/test_bulk_upload.py::test_bulk_upload_5_subjects_security_and_isolation",
-  "tests/test_jnanasiri.py::test_full_system_16_requirements",
-  "tests/test_student_dob_login.py::test_student_full_name_and_dd_mm_yyyy_login"
-]
