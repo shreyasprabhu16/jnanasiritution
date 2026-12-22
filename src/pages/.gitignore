@@ -1,0 +1,36 @@
+# Environments & secrets (NEVER commit real credentials)
+.env
+backend/.env
+frontend/.env
+frontend/.env.local
+*.pem
+*.key
+*service-account*.json
+*credentials*.json
+token.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+*.db
+*.sqlite3
+
+# Private uploaded files (protected backend storage)
+backend/private_storage/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+.vercel/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
