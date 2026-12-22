@@ -93,8 +93,9 @@ class Settings(BaseSettings):
 
     @property
     def effective_secret_key(self) -> str:
-        if self.JWT_SECRET_KEY and len(self.JWT_SECRET_KEY) >= 24 and "CHANGE_ME" not in self.JWT_SECRET_KEY:
-            return self.JWT_SECRET_KEY
+        secret = (self.JWT_SECRET_KEY or "").strip()
+        if secret and len(secret) >= 24 and "CHANGE_ME" not in secret:
+            return secret
         if self.is_production and not self.is_vercel:
             raise RuntimeError("JWT_SECRET_KEY must be set to a strong random value in production.")
         if self.is_vercel:

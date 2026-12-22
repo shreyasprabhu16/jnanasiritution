@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -184,6 +184,9 @@ def _initialize_database() -> None:
         db = SessionLocal()
         try:
             seed_reference_data(db)
+        except IntegrityError:
+            # Concurrent serverless cold-start instances raced to seed reference rows.
+            db.rollback()
         finally:
             db.close()
         _init_done = True
@@ -254,6 +257,11 @@ async def safe_exception_handler(request: Request, exc: Exception):
     # Never leak stack traces or secrets in production
     if isinstance(exc, RuntimeError) and "JWT_SECRET_KEY" in str(exc):
         return JSONResponse(status_code=503, content={"detail": str(exc)})
+    if isinstance(exc, OperationalError):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Database connection failed. Verify DATABASE_URL and ensure PostgreSQL is running."},
+        )
     if settings.DEBUG:
         return JSONResponse(status_code=500, content={"detail": str(exc)})
     return JSONResponse(status_code=500, content={"detail": "An internal server error occurred."})
@@ -268,10 +276,11 @@ def health_check():
                 conn.execute(text("SELECT 1"))
         except Exception:
             db_status = "unavailable"
+    jwt_secret = (settings.JWT_SECRET_KEY or "").strip()
     jwt_configured = bool(
-        settings.JWT_SECRET_KEY
-        and len(settings.JWT_SECRET_KEY) >= 24
-        and "CHANGE_ME" not in settings.JWT_SECRET_KEY
+        jwt_secret
+        and len(jwt_secret) >= 24
+        and "CHANGE_ME" not in jwt_secret
     )
     overall_ok = db_status == "ok" and (jwt_configured or not settings.is_production)
     return {

@@ -16,7 +16,7 @@ _UNSUPPORTED_PSYCOPG_PARAMS = {"pgbouncer", "connection_limit", "pool_timeout", 
 
 def _normalize_database_url(raw_url: str) -> str:
     """Normalizes managed-host Postgres URLs to SQLAlchemy 2.0 + psycopg v3 driver."""
-    url = raw_url.strip()
+    url = raw_url.strip().strip('"').strip("'").strip()
     if url.startswith("postgres://"):
         url = "postgresql+psycopg://" + url[len("postgres://"):]
     elif url.startswith("postgresql://"):
@@ -34,14 +34,26 @@ def _normalize_database_url(raw_url: str) -> str:
     return url
 
 
+_POSTGRES_ENV_CANDIDATES = (
+    "DATABASE_URL",
+    "POSTGRES_URL",
+    "POSTGRES_URL_NON_POOLING",
+    "DATABASE_URL_UNPOOLED",
+    "POSTGRES_PRISMA_URL",
+    "NEON_DATABASE_URL",
+    "SUPABASE_DB_URL",
+)
+
+
 def _resolve_runtime_database_url() -> str:
-    raw = (
-        os.getenv("DATABASE_URL")
-        or os.getenv("POSTGRES_URL")
-        or os.getenv("POSTGRES_URL_NON_POOLING")
-        or os.getenv("DATABASE_URL_UNPOOLED")
-        or settings.DATABASE_URL
-    )
+    raw = ""
+    for key in _POSTGRES_ENV_CANDIDATES:
+        val = (os.getenv(key) or "").strip()
+        if val:
+            raw = val
+            break
+    if not raw:
+        raw = settings.DATABASE_URL
     normalized = _normalize_database_url(raw)
     # Vercel's deployment filesystem is read-only; if no external Postgres URL was supplied,
     # fall back to /tmp ONLY so the module doesn't crash on import — main.py surfaces a clear 503.
