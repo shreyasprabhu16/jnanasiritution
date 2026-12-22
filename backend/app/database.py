@@ -16,7 +16,10 @@ _UNSUPPORTED_PSYCOPG_PARAMS = {"pgbouncer", "connection_limit", "pool_timeout", 
 
 def _normalize_database_url(raw_url: str) -> str:
     """Normalizes managed-host Postgres URLs to SQLAlchemy 2.0 + psycopg v3 driver."""
-    url = raw_url.strip().strip('"').strip("'").strip()
+    url = raw_url.strip()
+    if url.startswith("DATABASE_URL="):
+        url = url[len("DATABASE_URL="):].strip()
+    url = url.strip('"').strip("'").strip()
     if url.startswith("postgres://"):
         url = "postgresql+psycopg://" + url[len("postgres://"):]
     elif url.startswith("postgresql://"):
@@ -25,11 +28,22 @@ def _normalize_database_url(raw_url: str) -> str:
     if url.startswith("postgresql+psycopg://"):
         parts = urlsplit(url)
         if parts.query:
-            filtered = [
-                (k, v)
-                for k, v in parse_qsl(parts.query, keep_blank_values=True)
-                if k.lower() not in _UNSUPPORTED_PSYCOPG_PARAMS
-            ]
+            filtered = []
+            has_sslmode = False
+            needs_ssl_require = False
+            for k, v in parse_qsl(parts.query, keep_blank_values=True):
+                kl = k.lower()
+                if kl in _UNSUPPORTED_PSYCOPG_PARAMS:
+                    continue
+                if kl == "ssl":
+                    if v.lower() in ("true", "1", "require"):
+                        needs_ssl_require = True
+                    continue
+                if kl == "sslmode":
+                    has_sslmode = True
+                filtered.append((k, v))
+            if needs_ssl_require and not has_sslmode:
+                filtered.append(("sslmode", "require"))
             url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
     return url
 

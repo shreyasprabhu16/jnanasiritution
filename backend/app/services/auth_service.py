@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -406,7 +407,16 @@ def authenticate_user_for_role(
     ip_address: str,
 ) -> User:
     normalized_username = username.strip().lower()
-    user = db.query(User).filter(User.username == normalized_username).first()
+    user = (
+        db.query(User)
+        .filter(
+            or_(
+                func.lower(User.username) == normalized_username,
+                func.lower(User.email) == normalized_username,
+            )
+        )
+        .first()
+    )
 
     # Check if user exists and matches expected role
     if not user or user.role != expected_role:

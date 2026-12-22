@@ -124,3 +124,14 @@ def test_student_full_name_and_dd_mm_yyyy_login(client: TestClient):
     reset_rate_limit_for_tests()
     adm = client.post("/api/auth/admin/login", json={"username": "dobadmin", "password": "DobAdmin#2026"})
     assert adm.status_code == 200
+
+    # 8. Postgres URL normalization handles postgres://, ssl=true, and pooler query params
+    from app.database import _normalize_database_url
+    assert (
+        _normalize_database_url('DATABASE_URL="postgres://u:p@ep-1.neon.tech/neondb?ssl=true&pgbouncer=true"')
+        == "postgresql+psycopg://u:p@ep-1.neon.tech/neondb?sslmode=require"
+    )
+    assert (
+        _normalize_database_url("postgresql://u:p@host:5432/db?sslmode=require&connection_limit=5")
+        == "postgresql+psycopg://u:p@host:5432/db?sslmode=require"
+    )

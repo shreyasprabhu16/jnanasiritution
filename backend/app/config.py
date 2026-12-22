@@ -40,7 +40,8 @@ class Settings(BaseSettings):
     CSRF_COOKIE_NAME: str = "jnanasiri_csrf"
 
     # CORS
-    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,https://jnanasiritution.vercel.app"
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,https://jnanasiritution.vercel.app,https://jnanasiritution-yj6b.vercel.app"
+    CORS_ORIGIN_REGEX: str = r"https://.*\.vercel\.app"
 
     # First-time admin bootstrap (env vars ONLY — never hardcoded!)
     INITIAL_ADMIN_USERNAME: str | None = None

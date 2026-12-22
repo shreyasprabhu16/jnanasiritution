@@ -245,6 +245,7 @@ async def add_security_headers(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-CSRF-Token", "Authorization"],
@@ -270,12 +271,14 @@ async def safe_exception_handler(request: Request, exc: Exception):
 @app.get("/api/health", tags=["Health"])
 def health_check():
     db_status = "unconfigured" if (settings.is_vercel and not is_postgres_configured) else "ok"
+    db_error = None
     if db_status == "ok":
         try:
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
-        except Exception:
+        except Exception as exc:
             db_status = "unavailable"
+            db_error = type(exc).__name__
     jwt_secret = (settings.JWT_SECRET_KEY or "").strip()
     jwt_configured = bool(
         jwt_secret
@@ -283,13 +286,16 @@ def health_check():
         and "CHANGE_ME" not in jwt_secret
     )
     overall_ok = db_status == "ok" and (jwt_configured or not settings.is_production)
-    return {
+    res = {
         "status": "ok" if overall_ok else "degraded",
         "service": "JNANASIRI API",
         "database": db_status,
         "jwt_configured": jwt_configured,
         "runtime": "vercel-serverless" if settings.is_vercel else "standard",
     }
+    if db_error:
+        res["database_error"] = db_error
+    return res
 
 
 app.include_router(public.router)
