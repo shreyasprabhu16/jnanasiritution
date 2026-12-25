@@ -126,7 +126,7 @@ def test_student_full_name_and_dd_mm_yyyy_login(client: TestClient):
     assert adm.status_code == 200
 
     # 8. Postgres URL normalization handles postgres://, ssl=true, and pooler query params
-    from app.database import _normalize_database_url
+    from app.database import _normalize_database_url, _build_url_from_pg_env
     assert (
         _normalize_database_url('DATABASE_URL="postgres://u:p@ep-1.neon.tech/neondb?ssl=true&pgbouncer=true"')
         == "postgresql+psycopg://u:p@ep-1.neon.tech/neondb?sslmode=require"
@@ -135,3 +135,19 @@ def test_student_full_name_and_dd_mm_yyyy_login(client: TestClient):
         _normalize_database_url("postgresql://u:p@host:5432/db?sslmode=require&connection_limit=5")
         == "postgresql+psycopg://u:p@host:5432/db?sslmode=require"
     )
+
+    old_pg = {k: os.environ.get(k) for k in ("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE")}
+    try:
+        os.environ["PGHOST"] = "ep-test.neon.tech"
+        os.environ["PGUSER"] = "neondb_owner"
+        os.environ["PGPASSWORD"] = "p@ss"
+        os.environ["PGDATABASE"] = "jnanasiri"
+        pg_url, src = _build_url_from_pg_env()
+        assert src == "PGHOST"
+        assert pg_url == "postgresql+psycopg://neondb_owner:p%40ss@ep-test.neon.tech:5432/jnanasiri?sslmode=require"
+    finally:
+        for k, v in old_pg.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v

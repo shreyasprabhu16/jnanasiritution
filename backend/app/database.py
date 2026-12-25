@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -59,26 +59,65 @@ _POSTGRES_ENV_CANDIDATES = (
 )
 
 
-def _resolve_runtime_database_url() -> str:
+def _build_url_from_pg_env() -> tuple[str, str]:
+    """Supports discrete PG* / POSTGRES_* env vars injected by managed Postgres integrations."""
+    host = (os.getenv("PGHOST") or os.getenv("POSTGRES_HOST") or "").strip()
+    user = (os.getenv("PGUSER") or os.getenv("POSTGRES_USER") or "").strip()
+    password = os.getenv("PGPASSWORD") or os.getenv("POSTGRES_PASSWORD") or ""
+    dbname = (os.getenv("PGDATABASE") or os.getenv("POSTGRES_DATABASE") or "postgres").strip()
+    port = (os.getenv("PGPORT") or os.getenv("POSTGRES_PORT") or "5432").strip()
+    sslmode = (os.getenv("PGSSLMODE") or "require").strip()
+    if host and user:
+        auth = f"{quote_plus(user)}:{quote_plus(password)}" if password else quote_plus(user)
+        return f"postgresql+psycopg://{auth}@{host}:{port}/{dbname}?sslmode={quote_plus(sslmode)}", "PGHOST"
+    return "", ""
+
+
+def _resolve_runtime_database_config() -> tuple[str, str, str | None]:
     raw = ""
+    source = ""
     for key in _POSTGRES_ENV_CANDIDATES:
         val = (os.getenv(key) or "").strip()
         if val:
             raw = val
+            source = key
             break
     if not raw:
+        raw, source = _build_url_from_pg_env()
+    if not raw:
         raw = settings.DATABASE_URL
+        source = "settings.DATABASE_URL"
     normalized = _normalize_database_url(raw)
-    # Vercel's deployment filesystem is read-only; if no external Postgres URL was supplied,
-    # fall back to /tmp ONLY so the module doesn't crash on import — main.py surfaces a clear 503.
-    if settings.is_vercel and normalized.startswith("sqlite:///") and "/tmp/" not in normalized:
-        return "sqlite:////tmp/jnanasiri_ephemeral_unconfigured.db"
-    return normalized
+
+    if settings.is_vercel:
+        if normalized.startswith("sqlite:///") and "/tmp/" not in normalized:
+            return (
+                "sqlite:////tmp/jnanasiri_ephemeral_unconfigured.db",
+                "unconfigured",
+                "PostgreSQL DATABASE_URL is not configured in Vercel Project Settings. Add DATABASE_URL (and JWT_SECRET_KEY) and redeploy.",
+            )
+        if normalized.startswith("postgresql"):
+            host = (urlsplit(normalized).hostname or "").lower()
+            if host in ("localhost", "127.0.0.1", "::1", "postgres"):
+                return (
+                    normalized,
+                    source,
+                    f"{source} points to '{host}', which is unreachable from Vercel serverless. Set DATABASE_URL to your hosted PostgreSQL connection URI (e.g., Neon or Supabase) and redeploy.",
+                )
+    return normalized, source, None
 
 
-DATABASE_URL = _resolve_runtime_database_url()
+DATABASE_URL, DATABASE_SOURCE, DATABASE_CONFIG_ERROR = _resolve_runtime_database_config()
 is_sqlite = DATABASE_URL.startswith("sqlite")
-is_postgres_configured = not is_sqlite
+is_postgres_configured = (not is_sqlite) and (DATABASE_CONFIG_ERROR is None)
+
+
+def get_database_config_status() -> dict:
+    return {
+        "configured": is_postgres_configured if settings.is_vercel else True,
+        "source": DATABASE_SOURCE if (is_postgres_configured or not settings.is_vercel) else "unconfigured",
+        "error": DATABASE_CONFIG_ERROR,
+    }
 
 engine_kwargs: dict = {
     "future": True,

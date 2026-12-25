@@ -12,7 +12,14 @@ from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import Base, SessionLocal, engine, is_postgres_configured
+from app.database import (
+    Base,
+    DATABASE_CONFIG_ERROR,
+    SessionLocal,
+    engine,
+    get_database_config_status,
+    is_postgres_configured,
+)
 from app.models import (
     AcademicYear,
     ClassRoom,
@@ -220,7 +227,8 @@ async def add_security_headers(request: Request, call_next):
             return JSONResponse(
                 status_code=503,
                 content={
-                    "detail": "PostgreSQL DATABASE_URL is not configured in Vercel Project Settings. Add DATABASE_URL (and JWT_SECRET_KEY) and redeploy."
+                    "detail": DATABASE_CONFIG_ERROR
+                    or "PostgreSQL DATABASE_URL is not configured in Vercel Project Settings. Add DATABASE_URL (and JWT_SECRET_KEY) and redeploy."
                 },
             )
         if not _init_done:
@@ -229,7 +237,7 @@ async def add_security_headers(request: Request, call_next):
             except (SQLAlchemyError, OSError, ValueError):
                 return JSONResponse(
                     status_code=503,
-                    content={"detail": "Database is temporarily unreachable. Verify DATABASE_URL and network access."},
+                    content={"detail": "Database connection failed. Verify DATABASE_URL and network/SSL settings in Vercel."},
                 )
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -270,6 +278,7 @@ async def safe_exception_handler(request: Request, exc: Exception):
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
+    db_cfg = get_database_config_status()
     db_status = "unconfigured" if (settings.is_vercel and not is_postgres_configured) else "ok"
     db_error = None
     if db_status == "ok":
@@ -285,14 +294,25 @@ def health_check():
         and len(jwt_secret) >= 24
         and "CHANGE_ME" not in jwt_secret
     )
+    missing_env_vars = []
+    if settings.is_vercel and not is_postgres_configured:
+        missing_env_vars.append("DATABASE_URL")
+    if settings.is_production and not jwt_configured:
+        missing_env_vars.append("JWT_SECRET_KEY")
+
     overall_ok = db_status == "ok" and (jwt_configured or not settings.is_production)
     res = {
         "status": "ok" if overall_ok else "degraded",
         "service": "JNANASIRI API",
         "database": db_status,
+        "database_source": db_cfg["source"],
         "jwt_configured": jwt_configured,
         "runtime": "vercel-serverless" if settings.is_vercel else "standard",
     }
+    if missing_env_vars:
+        res["missing_env_vars"] = missing_env_vars
+    if DATABASE_CONFIG_ERROR:
+        res["config_error"] = DATABASE_CONFIG_ERROR
     if db_error:
         res["database_error"] = db_error
     return res
