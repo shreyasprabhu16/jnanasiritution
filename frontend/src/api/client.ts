@@ -1,6 +1,9 @@
 function normalizeApiBase(raw: string | undefined): string {
-  const cleaned = (raw || '/api').trim().replace(/\/+$/, '');
+  let cleaned = (raw || '/api').trim().replace(/\/+$/, '');
   if (!cleaned) return '/api';
+  if (!/^https?:\/\//i.test(cleaned) && !cleaned.startsWith('/') && cleaned.includes('.')) {
+    cleaned = `https://${cleaned}`;
+  }
   // If user configured an origin-only URL (e.g. https://my-backend.onrender.com), append /api automatically
   if (/^https?:\/\/[^/]+$/i.test(cleaned)) {
     return `${cleaned}/api`;
