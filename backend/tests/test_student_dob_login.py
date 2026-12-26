@@ -155,3 +155,21 @@ def test_student_full_name_and_dd_mm_yyyy_login(client: TestClient):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+    # 9. Cross-origin HTTPS separate Vercel deployment uses SameSite=None; Secure cookies
+    client.cookies.clear()
+    reset_rate_limit_for_tests()
+    cross_res = client.post(
+        "/api/auth/student/login",
+        json={"username": "Rahul Kumar", "password": "15-08-2010"},
+        headers={
+            "Origin": "https://jnanasiri-frontend.vercel.app",
+            "Host": "jnanasiri-backend.vercel.app",
+            "X-Forwarded-Proto": "https",
+        },
+    )
+    assert cross_res.status_code == 200
+    cookie_headers = cross_res.headers.get_list("set-cookie")
+    session_hdr = next(h for h in cookie_headers if h.startswith("jnanasiri_session="))
+    assert "samesite=none" in session_hdr.lower()
+    assert "secure" in session_hdr.lower()

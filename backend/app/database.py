@@ -31,10 +31,10 @@ def _normalize_database_url(raw_url: str) -> str:
 
     if url.startswith("postgresql+psycopg://"):
         parts = urlsplit(url)
+        filtered = []
+        has_sslmode = False
+        needs_ssl_require = False
         if parts.query:
-            filtered = []
-            has_sslmode = False
-            needs_ssl_require = False
             for k, v in parse_qsl(parts.query, keep_blank_values=True):
                 kl = k.lower()
                 if kl in _UNSUPPORTED_PSYCOPG_PARAMS:
@@ -46,9 +46,9 @@ def _normalize_database_url(raw_url: str) -> str:
                 if kl == "sslmode":
                     has_sslmode = True
                 filtered.append((k, v))
-            if needs_ssl_require and not has_sslmode:
-                filtered.append(("sslmode", "require"))
-            url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
+        if (needs_ssl_require or settings.is_vercel) and not has_sslmode:
+            filtered.append(("sslmode", "require"))
+        url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment))
     return url
 
 

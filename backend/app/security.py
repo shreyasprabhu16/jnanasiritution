@@ -6,6 +6,7 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError, InvalidHashError
@@ -130,15 +131,40 @@ def create_user_session(db: Session, user: User, request: Request) -> tuple[str,
     return jwt_token, csrf_token, raw_session_id
 
 
-def set_auth_cookies(response: Response, jwt_token: str, csrf_token: str) -> None:
+def _resolve_cookie_policy(request: Request | None) -> tuple[bool, str]:
+    forwarded_proto = (request.headers.get("x-forwarded-proto", "") if request else "").lower()
+    is_https = bool(request and (forwarded_proto == "https" or request.url.scheme == "https"))
+    cookie_secure = settings.COOKIE_SECURE or settings.is_vercel or is_https
+
+    configured_samesite = (settings.COOKIE_SAMESITE or "lax").strip().lower()
+    if configured_samesite == "none" and cookie_secure:
+        return True, "none"
+
+    if cookie_secure and request is not None:
+        origin = (request.headers.get("origin") or "").strip()
+        host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].lower()
+        origin_host = (urlsplit(origin).hostname or "").lower() if origin else ""
+        if origin_host and host and origin_host != host:
+            # Separate Vercel frontend/backend origins require SameSite=None; Secure for credentials
+            return True, "none"
+
+    return cookie_secure, configured_samesite
+
+
+def set_auth_cookies(
+    response: Response,
+    jwt_token: str,
+    csrf_token: str,
+    request: Request | None = None,
+) -> None:
     max_age = settings.SESSION_EXPIRE_HOURS * 3600
-    cookie_secure = settings.COOKIE_SECURE or settings.is_vercel
+    cookie_secure, cookie_samesite = _resolve_cookie_policy(request)
     response.set_cookie(
         key=settings.ACCESS_COOKIE_NAME,
         value=jwt_token,
         httponly=True,
         secure=cookie_secure,
-        samesite=settings.COOKIE_SAMESITE,
+        samesite=cookie_samesite,
         max_age=max_age,
         path="/",
         domain=settings.COOKIE_DOMAIN or None,
@@ -149,16 +175,29 @@ def set_auth_cookies(response: Response, jwt_token: str, csrf_token: str) -> Non
         value=csrf_token,
         httponly=False,
         secure=cookie_secure,
-        samesite=settings.COOKIE_SAMESITE,
+        samesite=cookie_samesite,
         max_age=max_age,
         path="/",
         domain=settings.COOKIE_DOMAIN or None,
     )
 
 
-def clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie(key=settings.ACCESS_COOKIE_NAME, path="/", domain=settings.COOKIE_DOMAIN or None)
-    response.delete_cookie(key=settings.CSRF_COOKIE_NAME, path="/", domain=settings.COOKIE_DOMAIN or None)
+def clear_auth_cookies(response: Response, request: Request | None = None) -> None:
+    cookie_secure, cookie_samesite = _resolve_cookie_policy(request)
+    response.delete_cookie(
+        key=settings.ACCESS_COOKIE_NAME,
+        path="/",
+        domain=settings.COOKIE_DOMAIN or None,
+        secure=cookie_secure,
+        samesite=cookie_samesite,
+    )
+    response.delete_cookie(
+        key=settings.CSRF_COOKIE_NAME,
+        path="/",
+        domain=settings.COOKIE_DOMAIN or None,
+        secure=cookie_secure,
+        samesite=cookie_samesite,
+    )
 
 
 def verify_csrf(request: Request) -> None:

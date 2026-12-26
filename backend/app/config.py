@@ -86,7 +86,7 @@ class Settings(BaseSettings):
 
     @property
     def is_vercel(self) -> bool:
-        return bool(os.getenv("VERCEL"))
+        return bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV") or os.getenv("VERCEL_URL"))
 
     @property
     def is_production(self) -> bool:

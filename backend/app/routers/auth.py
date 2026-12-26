@@ -188,7 +188,7 @@ def _handle_login(role: str, payload: LoginRequest, request: Request, response: 
     user = authenticate_user_for_role(db, payload.username, payload.password, role, ip)
     jwt_token, csrf_token, _ = create_user_session(db, user, request)
     db.commit()
-    set_auth_cookies(response, jwt_token, csrf_token)
+    set_auth_cookies(response, jwt_token, csrf_token, request=request)
     return {
         "user": build_user_profile_dict(db, user),
         "must_change_password": user.must_change_password,
@@ -213,7 +213,7 @@ def student_login(payload: LoginRequest, request: Request, response: Response, d
     user = authenticate_student_by_name_and_dob(db, payload.username, payload.password, ip)
     jwt_token, csrf_token, _ = create_user_session(db, user, request)
     db.commit()
-    set_auth_cookies(response, jwt_token, csrf_token)
+    set_auth_cookies(response, jwt_token, csrf_token, request=request)
     return {
         "user": build_user_profile_dict(db, user),
         "must_change_password": user.must_change_password,
@@ -236,7 +236,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
                 db.commit()
         except Exception:
             pass
-    clear_auth_cookies(response)
+    clear_auth_cookies(response, request=request)
     return {"message": "Signed out successfully."}
 
 
