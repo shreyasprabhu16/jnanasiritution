@@ -132,8 +132,12 @@ def test_student_full_name_and_dd_mm_yyyy_login(client: TestClient):
         == "postgresql+psycopg://u:p@ep-1.neon.tech/neondb?sslmode=require"
     )
     assert (
-        _normalize_database_url("postgresql://u:p@host:5432/db?sslmode=require&connection_limit=5")
+        _normalize_database_url("postgresql+psycopg2://u:p@host:5432/db?sslmode=require&connection_limit=5")
         == "postgresql+psycopg://u:p@host:5432/db?sslmode=require"
+    )
+    assert (
+        _normalize_database_url("psql 'postgresql://u:p@ep-2.neon.tech/neondb?sslmode=require'")
+        == "postgresql+psycopg://u:p@ep-2.neon.tech/neondb?sslmode=require"
     )
 
     old_pg = {k: os.environ.get(k) for k in ("PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE")}

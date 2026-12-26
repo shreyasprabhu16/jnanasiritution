@@ -19,11 +19,15 @@ def _normalize_database_url(raw_url: str) -> str:
     url = raw_url.strip()
     if url.startswith("DATABASE_URL="):
         url = url[len("DATABASE_URL="):].strip()
+    if url.lower().startswith("psql "):
+        url = url[5:].strip()
     url = url.strip('"').strip("'").strip()
     if url.startswith("postgres://"):
         url = "postgresql+psycopg://" + url[len("postgres://"):]
     elif url.startswith("postgresql://"):
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    elif url.startswith("postgresql+psycopg2://"):
+        url = "postgresql+psycopg://" + url[len("postgresql+psycopg2://"):]
 
     if url.startswith("postgresql+psycopg://"):
         parts = urlsplit(url)
@@ -96,14 +100,26 @@ def _resolve_runtime_database_config() -> tuple[str, str, str | None]:
                 "unconfigured",
                 "PostgreSQL DATABASE_URL is not configured in Vercel Project Settings. Add DATABASE_URL (and JWT_SECRET_KEY) and redeploy.",
             )
-        if normalized.startswith("postgresql"):
-            host = (urlsplit(normalized).hostname or "").lower()
-            if host in ("localhost", "127.0.0.1", "::1", "postgres"):
-                return (
-                    normalized,
-                    source,
-                    f"{source} points to '{host}', which is unreachable from Vercel serverless. Set DATABASE_URL to your hosted PostgreSQL connection URI (e.g., Neon or Supabase) and redeploy.",
-                )
+        if not normalized.startswith("postgresql+psycopg://"):
+            return (
+                "sqlite:////tmp/jnanasiri_ephemeral_unconfigured.db",
+                source or "invalid",
+                f"{source or 'DATABASE_URL'} must be a valid PostgreSQL connection URI starting with postgresql:// or postgres://.",
+            )
+        if "CHANGE_ME" in normalized or "YOUR_" in normalized.upper():
+            return (
+                "sqlite:////tmp/jnanasiri_ephemeral_unconfigured.db",
+                source or "placeholder",
+                f"{source or 'DATABASE_URL'} still contains placeholder text. Replace it with your real hosted PostgreSQL URI and redeploy.",
+            )
+        parsed = urlsplit(normalized)
+        host = (parsed.hostname or "").lower()
+        if not host or host in ("localhost", "127.0.0.1", "::1", "postgres"):
+            return (
+                "sqlite:////tmp/jnanasiri_ephemeral_unconfigured.db",
+                source,
+                f"{source} points to '{host or 'empty host'}', which is unreachable from Vercel serverless. Set DATABASE_URL to your hosted PostgreSQL connection URI (e.g., Neon or Supabase) and redeploy.",
+            )
     return normalized, source, None
 
 

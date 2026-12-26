@@ -155,24 +155,41 @@ def seed_reference_data(db: Session) -> None:
 
 
 def _ensure_new_columns() -> None:
-    """Safely adds newly introduced columns to existing local DB tables without dropping data."""
+    """Safely adds newly introduced columns to existing DB tables without dropping student or user data."""
     from sqlalchemy import inspect, text
 
     inspector = inspect(engine)
-    if "study_materials" not in inspector.get_table_names():
-        return
-    existing = {c["name"] for c in inspector.get_columns("study_materials")}
-    alter_statements = {
-        "original_filename": "ALTER TABLE study_materials ADD COLUMN original_filename VARCHAR(255)",
-        "academic_year_id": "ALTER TABLE study_materials ADD COLUMN academic_year_id INTEGER",
-        "file_sha256": "ALTER TABLE study_materials ADD COLUMN file_sha256 VARCHAR(64)",
-        "folder_path": "ALTER TABLE study_materials ADD COLUMN folder_path VARCHAR(255)",
-        "status": "ALTER TABLE study_materials ADD COLUMN status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE'",
+    table_names = set(inspector.get_table_names())
+    table_alters: dict[str, dict[str, str]] = {
+        "study_materials": {
+            "original_filename": "ALTER TABLE study_materials ADD COLUMN original_filename VARCHAR(255)",
+            "academic_year_id": "ALTER TABLE study_materials ADD COLUMN academic_year_id INTEGER",
+            "file_sha256": "ALTER TABLE study_materials ADD COLUMN file_sha256 VARCHAR(64)",
+            "folder_path": "ALTER TABLE study_materials ADD COLUMN folder_path VARCHAR(255)",
+            "status": "ALTER TABLE study_materials ADD COLUMN status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE'",
+        },
+        "users": {
+            "must_change_password": "ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT FALSE",
+            "failed_login_attempts": "ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0",
+            "locked_until": "ALTER TABLE users ADD COLUMN locked_until TIMESTAMP",
+            "last_login_at": "ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP",
+            "password_changed_at": "ALTER TABLE users ADD COLUMN password_changed_at TIMESTAMP",
+        },
+        "students": {
+            "consent_timestamp": "ALTER TABLE students ADD COLUMN consent_timestamp TIMESTAMP",
+            "rejection_reason": "ALTER TABLE students ADD COLUMN rejection_reason TEXT",
+            "approved_by_id": "ALTER TABLE students ADD COLUMN approved_by_id INTEGER",
+            "approved_at": "ALTER TABLE students ADD COLUMN approved_at TIMESTAMP",
+        },
     }
     with engine.begin() as conn:
-        for col, ddl in alter_statements.items():
-            if col not in existing:
-                conn.execute(text(ddl))
+        for table_name, ddl_map in table_alters.items():
+            if table_name not in table_names:
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table_name)}
+            for col, ddl in ddl_map.items():
+                if col not in existing:
+                    conn.execute(text(ddl))
 
 
 _init_lock = threading.Lock()
